@@ -198,7 +198,7 @@
     "autocannon": "^8.0.0",
     "autoprefixer": "^10.4.20",
     "axe-core": "^4.11.0",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "cross-env": "^10.1.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.2",
