@@ -193,6 +193,22 @@ describe('paid cart order', () => {
     expect(printfulOrders()[0].items).toHaveLength(2);
   });
 
+  it('alerts and lets Stripe retry when a delayed payment cannot be looked up', async () => {
+    const type = 'checkout.session.async_payment_succeeded';
+    const sessionId = 'cs_test_async_lookup';
+    constructEvent.mockReturnValue({ type, data: { object: { id: sessionId } } });
+    sessionsRetrieve.mockRejectedValueOnce(new Error('Stripe is down'));
+    await request(app).post('/api/stripe/webhook').set('stripe-signature', 'sig').send({}).expect(500);
+    expect(printfulOrders()).toHaveLength(0);
+    expect(orderService.logFailedOrder).toHaveBeenCalledWith(sessionId, 'stripe_session_retrieval_failed', expect.any(String), { sessionId });
+    expect(notifications.sendAdminAlert).toHaveBeenCalledTimes(1);
+
+    // Stripe's retry ships the order once; a further repeat is a duplicate.
+    await payFor(CART_BODY, sessionId, undefined, type);
+    await request(app).post('/api/stripe/webhook').set('stripe-signature', 'sig').send({}).expect(200);
+    expect(printfulOrders()).toHaveLength(1);
+  });
+
   it('alerts instead of shipping part of an order when one variant cannot be resolved', async () => {
     vi.mocked(printful.getCatalogVariantId).mockImplementation((id) => Promise.resolve(id === '22' ? null : 9876));
     await payFor(CART_BODY, 'cs_test_cart_unresolved');
