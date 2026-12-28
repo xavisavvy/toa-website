@@ -363,7 +363,7 @@ export async function getSyncVariantForCheckout(
   }
 
   try {
-    const response = await fetch(`https://api.printful.com/store/products/${productId}`, {
+    const response = await fetch(`https://api.printful.com/store/products/${encodeURIComponent(productId)}`, {
       headers: {
         'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
