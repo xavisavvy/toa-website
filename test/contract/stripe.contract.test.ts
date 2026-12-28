@@ -44,11 +44,7 @@ describe('Stripe Contract Tests', () => {
       }
 
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 2499,
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 1 }],
       });
 
       expect(session).toBeDefined();
@@ -64,11 +60,7 @@ describe('Stripe Contract Tests', () => {
       }
 
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 2499,
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 1 }],
       });
 
       // When Stripe is configured, session should be created with shipping collection
@@ -83,11 +75,7 @@ describe('Stripe Contract Tests', () => {
       }
 
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 0, // Invalid: too low
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 0, quantity: 1 }], // Invalid: too low
       });
 
       // Should either reject or normalize to minimum
@@ -267,11 +255,7 @@ describe('Stripe Contract Tests', () => {
       }
 
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 2499, // $24.99 in cents
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 1 }], // $24.99 in cents
       });
 
       expect(session).toBeDefined();
@@ -288,11 +272,7 @@ describe('Stripe Contract Tests', () => {
       
       for (const qty of quantities) {
         const session = await createCheckoutSession({
-          productId: '123',
-          variantId: '456',
-          productName: 'Test Product',
-          price: 2499,
-          quantity: qty,
+          items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: qty }],
         });
 
         expect(session).toBeDefined();
@@ -302,11 +282,7 @@ describe('Stripe Contract Tests', () => {
     it('should reject negative prices', async () => {
       try {
         await createCheckoutSession({
-          productId: '123',
-          variantId: '456',
-          productName: 'Test Product',
-          price: -100,
-          quantity: 1,
+          items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: -100, quantity: 1 }],
         });
         // Should either throw or normalize
       } catch (error) {
@@ -317,11 +293,7 @@ describe('Stripe Contract Tests', () => {
     it('should reject zero quantity', async () => {
       try {
         await createCheckoutSession({
-          productId: '123',
-          variantId: '456',
-          productName: 'Test Product',
-          price: 2499,
-          quantity: 0,
+          items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 0 }],
         });
         // Should either throw or normalize
       } catch (error) {
@@ -340,11 +312,7 @@ describe('Stripe Contract Tests', () => {
 
       // Critical: changing this field name breaks the integration
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 2499,
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 1 }],
       });
 
       if (session) {
@@ -362,11 +330,7 @@ describe('Stripe Contract Tests', () => {
       }
 
       const session = await createCheckoutSession({
-        productId: '123',
-        variantId: '456',
-        productName: 'Test Product',
-        price: 2499,
-        quantity: 1,
+        items: [{ productId: '123', variantId: '456', productName: 'Test Product', price: 2499, quantity: 1 }],
       });
 
       if (session) {

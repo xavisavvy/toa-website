@@ -88,8 +88,13 @@ export function getPaidItems(session: Stripe.Checkout.Session): PaidItem[] {
     if (!match) {
       return [];
     }
-    const [, productId = '', variantId = '', quantity, price, name] = match;
-    items.push({ productId, variantId, quantity: Number(quantity), price: Number(price), name });
+    const [, productId = '', variantId = '', quantityText, priceText, name] = match;
+    const quantity = Number(quantityText);
+    const price = Number(priceText);
+    if (quantity < 1 || quantity > MAX_ITEM_QUANTITY || price < 1) {
+      return [];
+    }
+    items.push({ productId, variantId, quantity, price, name });
   }
   return items;
 }

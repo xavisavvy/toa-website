@@ -1763,6 +1763,19 @@ export function registerRoutes(app: Express): Server {
                   { sessionId: asyncEventSession.id, error: result.error }
                 );
               }
+            } else {
+              await logFailedOrder(
+                asyncEventSession.id,
+                'order_data_extraction_failed',
+                'Could not extract order data from Stripe session',
+                { sessionId: asyncEventSession.id }
+              );
+
+              await sendAdminAlert(
+                'Failed to extract order data',
+                `Payment succeeded but no order could be read from Stripe session ${asyncEventSession.id}`,
+                { sessionId: asyncEventSession.id }
+              );
             }
           }
           break;
