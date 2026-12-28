@@ -1735,48 +1735,67 @@ export function registerRoutes(app: Express): Server {
 
           const asyncSession = await getCheckoutSession(asyncEventSession.id);
 
-          if (asyncSession) {
-            const asyncOrderData = createPrintfulOrderFromSession(asyncSession);
-            if (asyncOrderData) {
-              const result = await createPrintfulOrder(asyncOrderData);
-              
-              if (result.success) {
-                const order = await getOrderByStripeSessionId(asyncEventSession.id);
-                if (order) {
-                  await updateOrderWithPrintfulId(order.id, String(result.orderId));
-                  
-                  const items = confirmationEmailItems(asyncSession);
-                  
-                  await sendOrderConfirmation(order, items);
-                }
-              } else {
-                await logFailedOrder(
-                  asyncEventSession.id,
-                  'async_printful_order_failed',
-                  result.error || 'Unknown error',
-                  { error: result.error }
-                );
+          if (!asyncSession) {
+            // Release the session and fail the request, so Stripe sends the
+            // event again and the retry isn't skipped as a duplicate
+            processedSessions.delete(asyncEventSession.id);
+
+            await logFailedOrder(
+              asyncEventSession.id,
+              'stripe_session_retrieval_failed',
+              'Could not retrieve the paid Stripe session',
+              { sessionId: asyncEventSession.id }
+            );
+
+            await sendAdminAlert(
+              'Failed to retrieve Stripe session',
+              `Delayed payment succeeded, but session ${asyncEventSession.id} could not be fetched, so nothing has been ordered yet. Stripe will retry; if these alerts continue, fulfil the order by hand.`,
+              { sessionId: asyncEventSession.id }
+            );
+
+            return res.status(500).json({ error: 'Could not retrieve checkout session' });
+          }
+
+          const asyncOrderData = createPrintfulOrderFromSession(asyncSession);
+          if (asyncOrderData) {
+            const result = await createPrintfulOrder(asyncOrderData);
+            
+            if (result.success) {
+              const order = await getOrderByStripeSessionId(asyncEventSession.id);
+              if (order) {
+                await updateOrderWithPrintfulId(order.id, String(result.orderId));
                 
-                await sendAdminAlert(
-                  'Async Printful order creation failed',
-                  `Failed to create Printful order for async payment session ${asyncEventSession.id}`,
-                  { sessionId: asyncEventSession.id, error: result.error }
-                );
+                const items = confirmationEmailItems(asyncSession);
+                
+                await sendOrderConfirmation(order, items);
               }
             } else {
               await logFailedOrder(
                 asyncEventSession.id,
-                'order_data_extraction_failed',
-                'Could not extract order data from Stripe session',
-                { sessionId: asyncEventSession.id }
+                'async_printful_order_failed',
+                result.error || 'Unknown error',
+                { error: result.error }
               );
-
+              
               await sendAdminAlert(
-                'Failed to extract order data',
-                `Payment succeeded but no order could be read from Stripe session ${asyncEventSession.id}`,
-                { sessionId: asyncEventSession.id }
+                'Async Printful order creation failed',
+                `Failed to create Printful order for async payment session ${asyncEventSession.id}`,
+                { sessionId: asyncEventSession.id, error: result.error }
               );
             }
+          } else {
+            await logFailedOrder(
+              asyncEventSession.id,
+              'order_data_extraction_failed',
+              'Could not extract order data from Stripe session',
+              { sessionId: asyncEventSession.id }
+            );
+
+            await sendAdminAlert(
+              'Failed to extract order data',
+              `Payment succeeded but no order could be read from Stripe session ${asyncEventSession.id}`,
+              { sessionId: asyncEventSession.id }
+            );
           }
           break;
         }
