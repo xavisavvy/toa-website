@@ -8,7 +8,7 @@
 #   1. No `db` service. The box already runs a PostgreSQL 17 instance
 #      (container `scrummonsters-postgres-1`) shared by the other
 #      tenants. toa-website gets its own role + database inside that
-#      instance rather than a second postgres container — a 1GB box
+#      instance rather than a second postgres container — a 2GB box
 #      cannot afford the duplicate.
 #   2. No `redis` service. server/rate-limiter.ts falls back to an
 #      in-memory store when REDIS_URL is unset; a dedicated Redis is not
@@ -27,9 +27,9 @@ services:
     image: ghcr.io/xavisavvy/toa-website:${TOA_IMAGE_TAG:-latest}
     container_name: toa-app
     restart: unless-stopped
-    # Sized against observed sibling usage (~30-60MB RSS for the other
-    # Node tenants). Host has ~260MB available at idle.
-    mem_limit: 256m
+    # The app peaks at about 195MB under load, and the Dockerfile caps Node's
+    # heap at 60% of this limit. Host has ~790MB available (2026-12-28).
+    mem_limit: 384m
     env_file:
       - .env.production
     volumes:

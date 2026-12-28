@@ -44,12 +44,12 @@ each other by container name over the shared `scrummonsters_default` network.
 
 ### Constraints worth knowing
 
-The box has **914MB RAM and one vCPU**, with roughly 250MB free at idle.
+The box has **1.9GB RAM**, with roughly 790MB available (2026-12-28).
 
 - **Never build on the VPS.** `npm run build` peaks near 768MB and pins load
   average above 10 for 15-30 minutes; SSH becomes unusable. Images are built in
   GitHub Actions and pulled.
-- `toa-app` is capped at `mem_limit: 256m`, in line with the other tenants.
+- `toa-app` is capped at `mem_limit: 384m`. Node's heap is capped at 60% of that (`--max-old-space-size-percentage` in the Dockerfile), so a memory leak ends in a logged Node error instead of a silent container kill.
 - There is no dedicated Redis. `server/rate-limiter.ts` falls back to an
   in-memory store when `REDIS_URL` is unset, which is the right trade at this
   size.

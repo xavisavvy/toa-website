@@ -170,9 +170,11 @@ RUN apk upgrade --no-cache && \
 
 WORKDIR /app
 
-# Set to production with optimized Node.js flags
+# Set to production with optimized Node.js flags. The heap cap is a share of
+# the container's memory limit, which leaves room for the ~90MB Node uses
+# outside the heap, so the two can't drift apart.
 ENV NODE_ENV=production \
-    NODE_OPTIONS="--max-old-space-size=512 --max-http-header-size=16384 --no-warnings" \
+    NODE_OPTIONS="--max-old-space-size-percentage=60 --max-http-header-size=16384 --no-warnings" \
     PORT=5000 \
     # Security hardening
     NODE_DISABLE_COLORS=1 \

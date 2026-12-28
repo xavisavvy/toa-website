@@ -486,7 +486,7 @@ GET /api/startup - Validates storage initialization
 - ✅ **Non-root user** (expressjs:nodejs 1001:1001)
 - ✅ **Read-only file system** on dist and node_modules
 - ✅ **Source maps removed** from production builds
-- ✅ **Optimized Node.js flags** (--max-old-space-size=512, --no-warnings)
+- ✅ **Optimized Node.js flags** (--max-old-space-size-percentage=60, --no-warnings)
 - ✅ **Proper signal handling** with dumb-init
 - ✅ **Security labels** and metadata
 - ✅ **Health check** configured (30s interval, 40s start period)
