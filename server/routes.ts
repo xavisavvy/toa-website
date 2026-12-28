@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 
 import { eq, desc, gte } from 'drizzle-orm';
 import express, { type Express } from "express";
+import type Stripe from "stripe";
 import validator from "validator";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ import type { User } from "../shared/schema";
 import { AuditService, AuditAction } from "./audit";
 import { authenticateUser, getUserById } from "./auth";
 import { requireAdmin, optionalAuth } from "./auth-middleware";
+import { getPaidItems, MAX_CHECKOUT_ITEMS, MAX_ITEM_QUANTITY, type CheckoutItem } from "./checkout-items";
 import { db } from "./db";
 import { getCharacterData } from "./dndbeyond";
 import { getShopListings, isAllowedShop, MAX_SHOP_LISTINGS } from "./etsy";
@@ -104,15 +106,21 @@ const sponsorInquirySchema = z.object({
 });
 
 /**
- * The product line for the order confirmation email: the paid quantity at
+ * The product lines for the order confirmation email: each paid quantity at
  * its per-unit price. The order total, which also covers shipping and tax,
  * is shown separately in the email. Without expanded line items, fall back
  * to a single line carrying the order total.
  */
-function confirmationEmailItems(session: {
-  amount_total?: number | null;
-  line_items?: { data: Array<{ quantity?: number | null; amount_total?: number | null }> } | null;
-}): Array<{ name: string; quantity: number; price: string }> {
+function confirmationEmailItems(session: Stripe.Checkout.Session): Array<{ name: string; quantity: number; price: string }> {
+  const paidItems = getPaidItems(session);
+  if (paidItems.length > 1) {
+    return paidItems.map(item => ({
+      name: item.name || 'Tales of Aneria Merchandise',
+      quantity: item.quantity,
+      price: ((item.price ?? 0) / 100).toFixed(2),
+    }));
+  }
+
   const name = 'Tales of Aneria Merchandise';
   const line = session.line_items?.data[0];
   if (line?.quantity && typeof line.amount_total === 'number') {
@@ -124,9 +132,12 @@ function confirmationEmailItems(session: {
 // Only identifiers come from the client at checkout; extra fields such as
 // price, shipping or tax are stripped and recomputed server-side.
 const checkoutRequestSchema = z.object({
-  productId: z.string().regex(/^\d{1,20}$/),
-  variantId: z.string().regex(/^\d{1,20}$/),
-  quantity: z.number().int().min(1).max(10).default(1),
+  items: z.array(z.object({
+    productId: z.string().regex(/^\d{1,20}$/),
+    variantId: z.string().regex(/^\d{1,20}$/),
+    quantity: z.number().int().min(1).max(MAX_ITEM_QUANTITY).default(1),
+  })).min(1).max(MAX_CHECKOUT_ITEMS)
+    .refine(items => new Set(items.map(i => i.variantId)).size === items.length, 'Repeated variant'),
   // Only US ZIPs get a live estimate; anything else uses the default estimate
   zipCode: z.string().max(10).optional()
     // eslint-disable-next-line security/detect-unsafe-regex -- bounded by max(10), no nested quantifiers
@@ -1340,7 +1351,10 @@ export function registerRoutes(app: Express): Server {
     try {
       // Price, name, image, shipping and tax are never taken from the client:
       // they are looked up server-side so a crafted request can't set its own price.
-      const parsed = checkoutRequestSchema.safeParse(req.body);
+      // The cart sends items[]; "Buy now" sends one item's fields at the top level.
+      const parsed = checkoutRequestSchema.safeParse(
+        req.body?.items === undefined ? { items: [req.body], zipCode: req.body?.zipCode } : req.body
+      );
       if (!parsed.success) {
         logSecurityEvent('CHECKOUT_INVALID_INPUT', {
           ip: req.ip,
@@ -1348,12 +1362,24 @@ export function registerRoutes(app: Express): Server {
         });
         return res.status(400).json({ error: 'Invalid checkout request' });
       }
-      const { productId, variantId, quantity, zipCode } = parsed.data;
+      const { items, zipCode } = parsed.data;
 
-      const variant = await getSyncVariantForCheckout(productId, variantId);
-      if (!variant) {
-        logSecurityEvent('CHECKOUT_UNKNOWN_VARIANT', { ip: req.ip, productId, variantId });
-        return res.status(400).json({ error: 'Product is not available' });
+      const variants = await Promise.all(
+        items.map(item => getSyncVariantForCheckout(item.productId, item.variantId))
+      );
+      const checkoutItems: CheckoutItem[] = [];
+      for (const [index, item] of items.entries()) {
+        const variant = variants.at(index);
+        if (!variant) {
+          logSecurityEvent('CHECKOUT_UNKNOWN_VARIANT', { ip: req.ip, productId: item.productId, variantId: item.variantId });
+          return res.status(400).json({ error: 'Product is not available' });
+        }
+        checkoutItems.push({
+          ...item,
+          productName: `${variant.productName} - ${variant.variantName}`,
+          price: variant.retailPriceCents,
+          imageUrl: variant.image || undefined,
+        });
       }
 
       // Recompute Printful's shipping estimate server-side when a zip is given;
@@ -1371,7 +1397,7 @@ export function registerRoutes(app: Express): Server {
             country_code: 'US',
             zip: zipCode.slice(0, 5),
           },
-          items: [{ sync_variant_id: parseInt(variantId), quantity }],
+          items: items.map(item => ({ sync_variant_id: parseInt(item.variantId), quantity: item.quantity })),
         });
         if (estimate && estimate.shipping >= 0 && estimate.tax >= 0) {
           shippingEstimate = { shipping: estimate.shipping, tax: estimate.tax };
@@ -1379,16 +1405,11 @@ export function registerRoutes(app: Express): Server {
       }
 
       const session = await createCheckoutSession({
-        productId,
-        variantId,
-        productName: `${variant.productName} - ${variant.variantName}`,
-        price: variant.retailPriceCents,
-        quantity,
-        imageUrl: variant.image || undefined,
+        items: checkoutItems,
         shippingEstimate,
-        metadata: {
-          product_image_url: variant.image || '',
-        },
+        metadata: checkoutItems.length === 1
+          ? { product_image_url: checkoutItems[0]?.imageUrl || '' }
+          : {},
       });
 
       if (!session) {
@@ -1492,6 +1513,7 @@ export function registerRoutes(app: Express): Server {
           // creates the row goes on to fulfil, so a redelivered or concurrent
           // webhook can't ship the order twice.
           try {
+            const paidItems = getPaidItems(fullSession);
             const orderData = {
               stripeSessionId: sessionId,
               stripePaymentIntentId: fullSession.payment_intent as string,
@@ -1508,7 +1530,13 @@ export function registerRoutes(app: Express): Server {
                 postal_code: (fullSession as any).shipping_details.address.postal_code || '',
                 country: (fullSession as any).shipping_details.address.country || '',
               } : undefined,
-              items: fullSession.line_items?.data.map(item => ({
+              items: paidItems.length > 1 ? paidItems.map(item => ({
+                printfulProductId: item.productId,
+                printfulVariantId: item.variantId,
+                name: item.name || '',
+                quantity: item.quantity,
+                price: ((item.price ?? 0) * item.quantity / 100).toFixed(2),
+              })) : fullSession.line_items?.data.map(item => ({
                 printfulProductId: fullSession.metadata?.printful_product_id || '',
                 printfulVariantId: fullSession.metadata?.printful_variant_id || '',
                 name: item.description || '',
@@ -1543,9 +1571,9 @@ export function registerRoutes(app: Express): Server {
             break;
           }
 
-          // Get sync variant ID from metadata
-          const syncVariantId = fullSession.metadata?.printful_variant_id;
-          if (!syncVariantId) {
+          // Get the sync variant IDs from metadata
+          const syncVariantIds = getPaidItems(fullSession).map(item => item.variantId);
+          if (syncVariantIds.length === 0) {
             console.error('❌ No Printful variant ID in session metadata');
             console.error('Session metadata:', fullSession.metadata);
             await sendAdminAlert(
@@ -1556,11 +1584,13 @@ export function registerRoutes(app: Express): Server {
             break;
           }
 
-          console.log(`🔄 Converting sync variant ${syncVariantId} to catalog variant...`);
+          console.log(`🔄 Converting sync variants ${syncVariantIds.join(', ')} to catalog variants...`);
           
-          // Convert sync variant ID to catalog variant ID
-          const catalogVariantId = await resolveCatalogVariantId(syncVariantId);
-          if (!catalogVariantId) {
+          // Every item must resolve to a catalog variant, or nothing is ordered
+          const catalogVariantIds = await Promise.all(syncVariantIds.map(id => resolveCatalogVariantId(id)));
+          const unresolvedIndex = catalogVariantIds.findIndex(id => !id);
+          if (unresolvedIndex !== -1) {
+            const syncVariantId = syncVariantIds.at(unresolvedIndex);
             console.error(`❌ Could not resolve catalog variant ID for sync variant ${syncVariantId}`);
             console.error('⚠️  CRITICAL: Payment was successful but order cannot be auto-fulfilled');
             
@@ -1592,11 +1622,11 @@ export function registerRoutes(app: Express): Server {
             break;
           }
 
-          console.log(`✅ Resolved variant: sync=${syncVariantId} → catalog=${catalogVariantId}`);
+          console.log(`✅ Resolved variants: sync=${syncVariantIds.join(', ')} → catalog=${catalogVariantIds.join(', ')}`);
           
           // Note: For sync products in Printful, use sync_variant_id (not variant_id)
           // The files are already associated with the sync variant, no need to send them
-          console.log(`📦 Creating Printful order with sync variant ${syncVariantId}...`);
+          console.log(`📦 Creating Printful order with sync variants ${syncVariantIds.join(', ')}...`);
           
           const orderData = createPrintfulOrderFromSession(fullSession);
           if (orderData) {
