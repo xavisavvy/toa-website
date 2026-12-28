@@ -28,6 +28,7 @@ export default function Checkout() {
   
   const [zipCode, setZipCode] = useState(() => loadZipCode());
   const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutFailed, setCheckoutFailed] = useState(false);
 
   // Save zip code when it changes
   useEffect(() => {
@@ -39,7 +40,7 @@ export default function Checkout() {
   const validation = validateCartItems(cart);
 
   const { data: shippingEstimate, isLoading: shippingLoading } = useQuery<ShippingEstimate>({
-    queryKey: ['cart-shipping-estimate', cart.items.map(i => i.id).join(','), zipCode],
+    queryKey: ['cart-shipping-estimate', cart.items.map(i => `${i.id}x${i.quantity}`).join(','), zipCode],
     queryFn: async () => {
       if (!zipCode || zipCode.length < 5 || cart.items.length === 0) {
         throw new Error('Missing required data');
@@ -74,6 +75,7 @@ export default function Checkout() {
     }
 
     setCheckoutLoading(true);
+    setCheckoutFailed(false);
 
     try {
       const totalPrice = shippingEstimate?.total || summary.subtotal;
@@ -100,10 +102,11 @@ export default function Checkout() {
         clearZipCode();
         window.location.href = result.url;
       } else {
-        console.error('Failed to create checkout session');
+        setCheckoutFailed(true);
       }
     } catch (error) {
       console.error('Checkout error:', error);
+      setCheckoutFailed(true);
     } finally {
       setCheckoutLoading(false);
     }
@@ -398,6 +401,13 @@ export default function Checkout() {
                       </>
                     )}
                   </Button>
+
+                  {checkoutFailed && (
+                    <p role="alert" className="text-sm text-destructive">
+                      We couldn&apos;t start your checkout, and you haven&apos;t been charged. An item may no
+                      longer be available. Please review your cart and try again.
+                    </p>
+                  )}
 
                   <p className="text-xs text-center text-muted-foreground">
                     Secure checkout powered by Stripe

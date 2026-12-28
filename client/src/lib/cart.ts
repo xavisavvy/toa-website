@@ -1,8 +1,14 @@
 import type { Cart, CartItem } from '@/types/cart';
 
 const CART_STORAGE_KEY = 'toa_shopping_cart';
+// The most of one item that checkout accepts (MAX_ITEM_QUANTITY on the server)
+const MAX_ITEM_QUANTITY = 10;
 const CART_EXPIRATION_DAYS = 7;
 const CART_EXPIRATION_MS = CART_EXPIRATION_DAYS * 24 * 60 * 60 * 1000;
+
+function capQuantity(quantity: number, availableQuantity?: number): number {
+  return Math.min(quantity, MAX_ITEM_QUANTITY, availableQuantity ?? MAX_ITEM_QUANTITY);
+}
 
 /**
  * Create an empty cart with expiration
@@ -35,7 +41,10 @@ export function loadCart(): Cart {
       return createEmptyCart();
     }
 
-    return cart;
+    return {
+      ...cart,
+      items: cart.items.map((item) => ({ ...item, quantity: Math.min(item.quantity, MAX_ITEM_QUANTITY) })),
+    };
   } catch (error) {
     console.error('Error loading cart:', error);
     return createEmptyCart();
@@ -67,7 +76,7 @@ export function clearCart(): void {
 
 /**
  * Add item to cart or update quantity if already exists
- * Respects availableQuantity limits if specified
+ * Respects the per-item checkout limit, and availableQuantity if specified
  */
 export function addToCart(cart: Cart, item: Omit<CartItem, 'addedAt'>): Cart {
   const existingIndex = cart.items.findIndex(
@@ -80,33 +89,19 @@ export function addToCart(cart: Cart, item: Omit<CartItem, 'addedAt'>): Cart {
     // eslint-disable-next-line security/detect-object-injection
     const existing = updatedItems[existingIndex];
     if (existing) {
-      let newQuantity = existing.quantity + item.quantity;
-      
-      // Respect available quantity limit if specified
-      if (item.availableQuantity !== undefined && newQuantity > item.availableQuantity) {
-        newQuantity = item.availableQuantity;
-      }
-      
       // eslint-disable-next-line security/detect-object-injection
       updatedItems[existingIndex] = {
         ...existing,
-        quantity: newQuantity,
+        quantity: capQuantity(existing.quantity + item.quantity, item.availableQuantity),
         price: item.price,
         inStock: item.inStock,
         availableQuantity: item.availableQuantity,
       };
     }
   } else {
-    let quantity = item.quantity;
-    
-    // Respect available quantity limit if specified
-    if (item.availableQuantity !== undefined && quantity > item.availableQuantity) {
-      quantity = item.availableQuantity;
-    }
-    
     updatedItems.push({
       ...item,
-      quantity,
+      quantity: capQuantity(item.quantity, item.availableQuantity),
       addedAt: Date.now(),
     });
   }
@@ -119,7 +114,7 @@ export function addToCart(cart: Cart, item: Omit<CartItem, 'addedAt'>): Cart {
 
 /**
  * Update cart item quantity
- * Respects availableQuantity limits if specified
+ * Respects the per-item checkout limit, and availableQuantity if specified
  */
 export function updateCartItemQuantity(
   cart: Cart,
@@ -132,14 +127,7 @@ export function updateCartItemQuantity(
 
   const updatedItems = cart.items.map((item) => {
     if (item.id === itemId) {
-      let newQuantity = quantity;
-      
-      // Respect available quantity limit if specified
-      if (item.availableQuantity !== undefined && newQuantity > item.availableQuantity) {
-        newQuantity = item.availableQuantity;
-      }
-      
-      return { ...item, quantity: newQuantity };
+      return { ...item, quantity: capQuantity(quantity, item.availableQuantity) };
     }
     return item;
   });

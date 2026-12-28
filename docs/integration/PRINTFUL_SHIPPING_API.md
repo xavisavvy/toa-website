@@ -95,6 +95,20 @@ Step 5: Customer completes payment
 }
 ```
 
+**Request Body (cart, 1-20 different items, up to 10 of each):**
+```json
+{
+  "items": [
+    { "productId": "123", "variantId": "5130270457", "quantity": 2 },
+    { "productId": "456", "variantId": "5130270999", "quantity": 1 }
+  ],
+  "zipCode": "84015"
+}
+```
+
+Only the IDs, quantities and ZIP code are used: names, prices, shipping and tax are always looked up on
+the server. If any item is unavailable, the whole request is refused.
+
 **Request Body (WITHOUT shipping - uses estimates):**
 ```json
 {

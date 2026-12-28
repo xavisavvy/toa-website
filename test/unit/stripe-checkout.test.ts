@@ -29,11 +29,7 @@ describe('createCheckoutSession charge structure', () => {
 
   it('charges the product per unit and shipping plus tax once', async () => {
     await createCheckoutSession({
-      productId: '1',
-      variantId: '2',
-      productName: 'Shirt - M',
-      price: 2500,
-      quantity: 3,
+      items: [{ productId: '1', variantId: '2', productName: 'Shirt - M', price: 2500, quantity: 3 }],
       shippingEstimate: { shipping: 4.39, tax: 0.5 },
     });
 
@@ -47,11 +43,7 @@ describe('createCheckoutSession charge structure', () => {
 
   it('bases the fallback tax on the whole order', async () => {
     await createCheckoutSession({
-      productId: '1',
-      variantId: '2',
-      productName: 'Shirt - M',
-      price: 1000,
-      quantity: 2,
+      items: [{ productId: '1', variantId: '2', productName: 'Shirt - M', price: 1000, quantity: 2 }],
     });
 
     const params = sessionsCreate.mock.calls[0][0];
@@ -61,11 +53,7 @@ describe('createCheckoutSession charge structure', () => {
 
   it('does not let caller metadata override the server-set variant or quantity', async () => {
     await createCheckoutSession({
-      productId: '1',
-      variantId: '2',
-      productName: 'Shirt - M',
-      price: 1000,
-      quantity: 1,
+      items: [{ productId: '1', variantId: '2', productName: 'Shirt - M', price: 1000, quantity: 1 }],
       metadata: { printful_variant_id: '999', quantity: '10' },
     });
 

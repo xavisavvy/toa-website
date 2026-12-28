@@ -1,6 +1,10 @@
 /* eslint-disable no-console */
 import Stripe from 'stripe';
 
+import { checkoutItemMetadata, getPaidItems, type CheckoutItem } from './checkout-items';
+
+export { getPaidQuantity } from './checkout-items';
+
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 
 if (!stripeSecretKey) {
@@ -26,20 +30,15 @@ export const STRIPE_CONFIG = {
 };
 
 /**
- * Create a Stripe Checkout session for a Printful product
+ * Create a Stripe Checkout session for one or more Printful products
  * 
  * NOTE: Price calculation includes:
- * - Retail price (product cost) × quantity
+ * - Retail price (product cost) × quantity, for each item
  * - Shipping, once per order (Printful estimate, or $4.50 fallback)
  * - Tax, once per order (Printful estimate, or 7% fallback)
  */
 export async function createCheckoutSession(params: {
-  productId: string;
-  variantId: string;
-  productName: string;
-  price: number; // Retail price in cents (e.g., 300 for $3.00)
-  quantity: number;
-  imageUrl?: string;
+  items: CheckoutItem[];
   successUrl?: string;
   cancelUrl?: string;
   metadata?: Record<string, string>;
@@ -53,17 +52,14 @@ export async function createCheckoutSession(params: {
   }
 
   const {
-    productId,
-    variantId,
-    productName,
-    price: retailPrice,
-    quantity,
-    imageUrl,
+    items,
     successUrl,
     cancelUrl,
     metadata = {},
     shippingEstimate,
   } = params;
+
+  const productTotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   // Use actual Printful shipping estimate if provided, otherwise use defaults
   let shippingCents: number;
@@ -76,16 +72,15 @@ export async function createCheckoutSession(params: {
   } else {
     // Fallback to estimated rates
     shippingCents = 450;  // $4.50 estimated US shipping
-    const subtotal = retailPrice * quantity + shippingCents;
+    const subtotal = productTotal + shippingCents;
     taxCents = Math.ceil(subtotal * 0.07);  // 7% estimated tax
     console.log('💰 Using fallback shipping estimate');
   }
 
-  const productTotal = retailPrice * quantity;
   const totalAmount = productTotal + shippingCents + taxCents;
 
   console.log(`💰 Checkout Price Calculation:
-    Product: $${(retailPrice / 100).toFixed(2)} × ${quantity}
+    Products: $${(productTotal / 100).toFixed(2)} (${items.length} line${items.length === 1 ? '' : 's'})
     Shipping: $${(shippingCents / 100).toFixed(2)}
     Tax: $${(taxCents / 100).toFixed(2)}
     ────────────────────────
@@ -95,27 +90,25 @@ export async function createCheckoutSession(params: {
   try {
     return await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
-      // The product is charged per unit; shipping and tax are charged once per
+      // Products are charged per unit; shipping and tax are charged once per
       // order as the shipping rate. (Folding them into unit_amount used to
       // multiply them by the quantity on top of an already-multiplied price.)
-      line_items: [
-        {
-          price_data: {
-            currency: 'usd',
-            product_data: {
-              name: productName,
-              images: imageUrl ? [imageUrl] : [],
-              metadata: {
-                printful_product_id: productId,
-                printful_variant_id: variantId,
-                retail_price_cents: retailPrice.toString(),
-              },
+      line_items: items.map(item => ({
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: item.productName,
+            images: item.imageUrl ? [item.imageUrl] : [],
+            metadata: {
+              printful_product_id: item.productId,
+              printful_variant_id: item.variantId,
+              retail_price_cents: item.price.toString(),
             },
-            unit_amount: retailPrice,
           },
-          quantity,
+          unit_amount: item.price,
         },
-      ],
+        quantity: item.quantity,
+      })),
       shipping_options: [
         {
           shipping_rate_data: {
@@ -134,9 +127,7 @@ export async function createCheckoutSession(params: {
       cancel_url: cancelUrl || `${process.env.BASE_URL || 'http://localhost:5000'}${STRIPE_CONFIG.cancelUrl}`,
       metadata: {
         ...metadata,
-        printful_product_id: productId,
-        printful_variant_id: variantId,
-        quantity: quantity.toString(),
+        ...checkoutItemMetadata(items),
       },
       shipping_address_collection: {
         allowed_countries: ['US', 'CA', 'GB', 'AU'], // Adjust based on where Printful ships
@@ -216,18 +207,6 @@ export interface PrintfulOrderData {
   }>;
 }
 
-/**
- * How many units the customer actually paid for: the product line item's
- * quantity when line_items is expanded, otherwise the quantity the server
- * stored in session metadata at checkout. Bounded to the checkout limits.
- */
-export function getPaidQuantity(session: Stripe.Checkout.Session): number {
-  const fromLineItem = session.line_items?.data[0]?.quantity;
-  const fromMetadata = parseInt(session.metadata?.quantity ?? '', 10);
-  const quantity = fromLineItem ?? (Number.isFinite(fromMetadata) ? fromMetadata : 1);
-  return Math.min(Math.max(Math.trunc(quantity), 1), 10);
-}
-
 export function createPrintfulOrderFromSession(
   session: Stripe.Checkout.Session
 ): PrintfulOrderData | null {
@@ -253,8 +232,8 @@ export function createPrintfulOrderFromSession(
   const shipping = sessionWithShipping.shipping_details;
   const customer = session.customer_details;
 
-  const variantId = session.metadata?.printful_variant_id;
-  if (!variantId) {
+  const paidItems = getPaidItems(session);
+  if (paidItems.length === 0) {
     return null;
   }
 
@@ -270,12 +249,10 @@ export function createPrintfulOrderFromSession(
       phone: customer.phone || undefined,
       email: customer.email || '',
     },
-    items: [
-      {
-        sync_variant_id: parseInt(variantId), // Use sync_variant_id for synced products
-        quantity: getPaidQuantity(session),
-      },
-    ],
+    items: paidItems.map(item => ({
+      sync_variant_id: parseInt(item.variantId), // Use sync_variant_id for synced products
+      quantity: item.quantity,
+    })),
   };
 }
 

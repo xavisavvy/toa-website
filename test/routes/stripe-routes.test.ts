@@ -169,10 +169,14 @@ describe('Stripe Routes', () => {
 
       expect(getSyncVariantForCheckout).toHaveBeenCalledWith('123', '456');
       const params = vi.mocked(createCheckoutSession).mock.calls[0][0];
-      expect(params.price).toBe(2999);
-      expect(params.quantity).toBe(2);
-      expect(params.productName).toBe('Real Product - Black / M');
-      expect(params.imageUrl).toBe('https://files.printful.com/thumb.jpg');
+      expect(params.items).toEqual([{
+        productId: '123',
+        variantId: '456',
+        price: 2999,
+        quantity: 2,
+        productName: 'Real Product - Black / M',
+        imageUrl: 'https://files.printful.com/thumb.jpg',
+      }]);
       expect(params.shippingEstimate).toBeUndefined();
     });
 
