@@ -121,7 +121,12 @@ describe('cart checkout request', () => {
 
 describe('paid cart order', () => {
   // Pays for whatever session the checkout route really created.
-  async function payFor(body: object, sessionId: string, changeMetadata: (m: Record<string, string>) => void = () => {}) {
+  async function payFor(
+    body: object,
+    sessionId: string,
+    changeMetadata: (m: Record<string, string>) => void = () => {},
+    type = 'checkout.session.completed',
+  ) {
     await checkout(body).expect(200);
     const created = sessionsCreate.mock.calls[0][0];
     const metadata = { ...created.metadata };
@@ -140,7 +145,7 @@ describe('paid cart order', () => {
         amount_total: line.quantity * line.price_data.unit_amount,
       })) },
     };
-    constructEvent.mockReturnValue({ type: 'checkout.session.completed', data: { object: session } });
+    constructEvent.mockReturnValue({ type, data: { object: session } });
     sessionsRetrieve.mockResolvedValue(session);
     await request(app).post('/api/stripe/webhook').set('stripe-signature', 'sig').send({}).expect(200);
   }
@@ -168,10 +173,24 @@ describe('paid cart order', () => {
     ]);
   });
 
-  it('alerts instead of shipping part of an order when an item record is missing', async () => {
-    await payFor(CART_BODY, 'cs_test_cart_damaged', (metadata) => { delete metadata.item_2; });
+  it.each(['checkout.session.completed', 'checkout.session.async_payment_succeeded'].flatMap(type => [
+    [type, 'missing', undefined],
+    [type, 'over the quantity limit', '2:22:99:1200:Mug'],
+    [type, 'zero quantity', '2:22:0:1200:Mug'],
+    [type, 'free', '2:22:3:0:Mug'],
+  ] as const))('%s: alerts and ships nothing when an item record is %s', async (type, label, record) => {
+    await payFor(CART_BODY, `cs_test_${type}_${label}`, (metadata) => {
+      delete metadata.item_2;
+      if (record) { metadata.item_2 = record; }
+    }, type);
     expect(printfulOrders()).toHaveLength(0);
     expect(notifications.sendAdminAlert).toHaveBeenCalled();
+  });
+
+  it('sends every item when the payment arrives later', async () => {
+    vi.mocked(orderService.getOrderByStripeSessionId).mockResolvedValueOnce(undefined);
+    await payFor(CART_BODY, 'cs_test_cart_async', undefined, 'checkout.session.async_payment_succeeded');
+    expect(printfulOrders()[0].items).toHaveLength(2);
   });
 
   it('alerts instead of shipping part of an order when one variant cannot be resolved', async () => {
