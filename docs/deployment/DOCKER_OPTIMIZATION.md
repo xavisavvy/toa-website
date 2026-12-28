@@ -140,7 +140,7 @@ RUN apk del apk-tools
 
 ```bash
 NODE_OPTIONS="
-  --max-old-space-size=512      # Limit memory usage
+  --max-old-space-size-percentage=60  # Heap cap, as a share of the container limit
   --max-http-header-size=16384  # Security limit
   --no-warnings                  # Reduce log noise
 "
