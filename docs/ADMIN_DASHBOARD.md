@@ -214,7 +214,7 @@ GET /api/orders/track?email=customer@example.com&orderId=xxx
 # Login
 curl -X POST http://localhost:5000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@talesofaneria.com","password":"X8w79LuizWuXj2DP8AX!"}' \
+  -d '{"email":"admin@talesofaneria.com","password":"<your local password>"}' \
   -c cookies.txt
 
 # Get current user
