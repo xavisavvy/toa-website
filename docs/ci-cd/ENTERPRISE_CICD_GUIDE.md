@@ -205,9 +205,12 @@ GET /api/startup   // Startup probe (initialization complete)
       "message": "Memory usage normal",
       "responseTime": 0,
       "details": {
-        "heapUsed": "128MB",
-        "heapTotal": "256MB",
-        "heapUsedPercent": "50.00%"
+        "heapUsed": "77MB",
+        "heapLimit": "518MB",
+        "heapUsedPercent": "14.86%",
+        "rss": "159MB",
+        "memoryLimit": "256MB",
+        "rssPercent": "62.11%"
       }
     },
     "disk": {
@@ -432,9 +435,12 @@ GET /api/startup - Validates storage initialization
       "message": "Memory usage normal",
       "responseTime": 0,
       "details": {
-        "heapUsed": "128MB",
-        "heapTotal": "256MB",
-        "heapUsedPercent": "50.00%"
+        "heapUsed": "77MB",
+        "heapLimit": "518MB",
+        "heapUsedPercent": "14.86%",
+        "rss": "159MB",
+        "memoryLimit": "256MB",
+        "rssPercent": "62.11%"
       }
     },
     "disk": {
