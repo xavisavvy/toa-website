@@ -35,7 +35,7 @@ Each health check monitors these components:
 
 1. **Storage** - Database connectivity and response time
 2. **Cache** - Cache hit rate and operational status
-3. **Memory** - Heap usage and system memory
+3. **Memory** - Heap and process memory against their limits
 4. **Disk** - File system I/O performance
 5. **CPU** - System load averages
 
@@ -75,10 +75,12 @@ Each health check monitors these components:
       "message": "Memory usage normal",
       "responseTime": 1,
       "details": {
-        "heapUsed": "128MB",
-        "heapTotal": "256MB",
-        "heapUsedPercent": "50.00%",
-        "rss": "180MB"
+        "heapUsed": "77MB",
+        "heapLimit": "518MB",
+        "heapUsedPercent": "14.86%",
+        "rss": "159MB",
+        "memoryLimit": "256MB",
+        "rssPercent": "62.11%"
       }
     },
     "disk": {
@@ -340,9 +342,10 @@ spec:
 - **Unhealthy:** Cache check failed
 
 ### Memory Check
-- **Healthy:** Heap usage <75%
-- **Degraded:** Heap usage 75-90%
-- **Unhealthy:** Heap usage >90%
+Uses the higher of heap used against V8's heap limit, and process memory (RSS) against the container limit (or the machine's memory when there is none).
+- **Healthy:** up to 85%
+- **Degraded:** 85-95%
+- **Unhealthy:** over 95%
 
 ### Disk Check
 - **Healthy:** I/O response time <500ms

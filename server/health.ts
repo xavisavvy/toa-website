@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import os from "os";
+import v8 from "v8";
 
 import { type Express, type RequestHandler } from "express";
 
@@ -116,58 +117,43 @@ function checkCache(): ComponentHealth {
   }
 }
 
+const toMB = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)}MB`;
+
+// Measured against the limits the process can actually run into. heapTotal is
+// only what V8 has reserved so far and is normally over 90% used, so it says
+// nothing about running out of memory.
 function checkMemory(): ComponentHealth {
   const start = Date.now();
   try {
-    const used = process.memoryUsage();
-    const totalMem = os.totalmem();
-    const freeMem = os.freemem();
-    const usedPercent = ((totalMem - freeMem) / totalMem) * 100;
-    const heapUsedPercent = (used.heapUsed / used.heapTotal) * 100;
-    
-    const responseTime = Date.now() - start;
-    
-    // Critical: >95% heap usage
-    if (heapUsedPercent > 95) {
-      return {
-        status: "unhealthy",
-        message: "Critical memory usage",
-        responseTime,
-        details: {
-          heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)}MB`,
-          heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)}MB`,
-          heapUsedPercent: `${heapUsedPercent.toFixed(2)}%`,
-          systemUsedPercent: `${usedPercent.toFixed(2)}%`
-        }
-      };
-    }
-    
-    // Warning: >85% heap usage
-    if (heapUsedPercent > 85) {
-      return {
-        status: "degraded",
-        message: "High memory usage",
-        responseTime,
-        details: {
-          heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)}MB`,
-          heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)}MB`,
-          heapUsedPercent: `${heapUsedPercent.toFixed(2)}%`,
-          systemUsedPercent: `${usedPercent.toFixed(2)}%`
-        }
-      };
-    }
-    
-    return {
-      status: "healthy",
-      message: "Memory usage normal",
-      responseTime,
+    const { heapUsed, rss } = process.memoryUsage();
+    const heapLimit = v8.getHeapStatistics().heap_size_limit;
+    const heapUsedPercent = (heapUsed / heapLimit) * 100;
+
+    // Without a container limit this is 0, or a number larger than the machine
+    const constrained = process.constrainedMemory();
+    const memoryLimit = constrained > 0 && constrained <= os.totalmem() ? constrained : os.totalmem();
+    const rssPercent = (rss / memoryLimit) * 100;
+
+    const usedPercent = Math.max(heapUsedPercent, rssPercent);
+    const report = {
+      responseTime: Date.now() - start,
       details: {
-        heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)}MB`,
-        heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)}MB`,
+        heapUsed: toMB(heapUsed),
+        heapLimit: toMB(heapLimit),
         heapUsedPercent: `${heapUsedPercent.toFixed(2)}%`,
-        rss: `${Math.round(used.rss / 1024 / 1024)}MB`
+        rss: toMB(rss),
+        memoryLimit: toMB(memoryLimit),
+        rssPercent: `${rssPercent.toFixed(2)}%`
       }
     };
+
+    if (usedPercent > 95) {
+      return { status: "unhealthy", message: "Critical memory usage", ...report };
+    }
+    if (usedPercent > 85) {
+      return { status: "degraded", message: "High memory usage", ...report };
+    }
+    return { status: "healthy", message: "Memory usage normal", ...report };
   } catch (error) {
     return {
       status: "unhealthy",

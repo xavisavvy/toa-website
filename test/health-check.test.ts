@@ -1,3 +1,5 @@
+import v8 from 'v8';
+
 import express, { type Express } from 'express';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
@@ -88,23 +90,27 @@ describe('Health Check Endpoint', () => {
   });
 
   describe('Health Status Degradation', () => {
-    it('should report degraded status when memory usage is high', async () => {
-      // Mock high memory usage
+    // [case, heap used, rss, container limit (0 = none), expected]; the heap may grow to 512MB
+    it.each([
+      ['a heap that nearly fills what V8 has reserved so far', 82, 160, 256, 'healthy'],
+      ['a heap near its limit', 460, 500, 0, 'degraded'],
+      ['a heap at its limit', 500, 540, 0, 'unhealthy'],
+      ['a process near the container limit', 120, 225, 256, 'degraded'],
+      ['a process at the container limit', 120, 250, 256, 'unhealthy'],
+      ['a container limit larger than the machine', 82, 160, 2 ** 43, 'healthy'],
+    ])('reports %s as expected', async (_label, heapUsed, rss, container, expected) => {
+      const MB = 1024 * 1024;
       vi.spyOn(process, 'memoryUsage').mockReturnValue({
-        heapUsed: 900 * 1024 * 1024, // 900MB - 90% of 1GB
-        heapTotal: 1000 * 1024 * 1024, // 1GB
-        rss: 1000 * 1024 * 1024,
-        external: 50 * 1024 * 1024,
-        arrayBuffers: 10 * 1024 * 1024,
+        heapUsed: heapUsed * MB, heapTotal: (heapUsed + 2) * MB, rss: rss * MB, external: 0, arrayBuffers: 0,
       });
-
-      const response = await request(app).get('/api/admin/health');
-
-      // Should be degraded or unhealthy
-      expect(['degraded', 'unhealthy']).toContain(response.body.checks.memory.status);
-
-      // Restore original
-      vi.restoreAllMocks();
+      vi.spyOn(process, 'constrainedMemory').mockReturnValue(container * MB);
+      vi.spyOn(v8, 'getHeapStatistics').mockReturnValue({ heap_size_limit: 512 * MB } as v8.HeapInfo);
+      try {
+        const response = await request(app).get('/api/admin/health');
+        expect(response.body.checks.memory.status).toBe(expected);
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
 
     it('should return 200 or 503 based on overall health', async () => {
